@@ -9,7 +9,7 @@ export function Sidebar({ data, actions }) {
   const visibleGroups = role === 'member'
     ? NAV_GROUPS.map((group) => ({
         ...group,
-        items: group.items.filter((item) => ['dashboard', 'anggota', 'transaksi', 'laporan', 'data-reports'].includes(item.id)),
+        items: group.items.filter((item) => ['dashboard', 'kegiatan', 'anggota', 'transaksi', 'laporan', 'data-reports', 'organisasi', 'kepanitiaan'].includes(item.id)),
       })).filter((group) => group.items.length > 0)
     : role === 'pengurus'
       ? NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter((item) => item.id !== 'data-reports') }))

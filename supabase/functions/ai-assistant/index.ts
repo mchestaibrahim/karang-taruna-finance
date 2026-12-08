@@ -10,9 +10,9 @@
 //   npx supabase functions deploy ai-assistant
 
 import { serve } from 'https://deno.land/std@0.203.0/http/server.ts'
+import { GEMINI_MODEL } from '../_shared/ai.ts'
 
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY')
-const MODEL = 'gemini-3.8-flash'
 const MAX_IMAGE_SIZE = 2 * 1024 * 1024
 const MAX_IMAGE_LENGTH = Math.ceil(MAX_IMAGE_SIZE / 3) * 4 + 100
 const APP_ORIGIN = Deno.env.get('APP_ORIGIN') || '*'
@@ -186,6 +186,18 @@ serve(async (req) => {
       },
     )
   }
+  if (!GEMINI_MODEL) {
+    return new Response(
+      JSON.stringify({ error: 'GEMINI_MODEL belum diset di Supabase secrets.' }),
+      {
+        status: 500,
+        headers: {
+          ...CORS_HEADERS,
+          'Content-Type': 'application/json',
+        },
+      },
+    )
+  }
 
   try {
     const {
@@ -280,7 +292,7 @@ serve(async (req) => {
 
     const response = await fetch(
       'https://generativelanguage.googleapis.com/v1beta/models/' +
-        MODEL +
+        GEMINI_MODEL +
         ':generateContent',
       {
         method: 'POST',

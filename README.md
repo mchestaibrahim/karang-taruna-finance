@@ -1,42 +1,84 @@
-# React + Vite
+# Karang Taruna Finance
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Aplikasi web untuk pencatatan keuangan Karang Taruna: iuran anggota, transaksi Danusan, pengeluaran, pemasukan lainnya, laporan, dan persetujuan transaksi.
 
-Currently, two official plugins are available:
+## Menjalankan aplikasi
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
-
-## Member Access and Data Reports
-
-Apply the migrations in `supabase/migrations/` to the linked Supabase project before enabling registration and uploads. The live schema was checked through the Supabase Management API: the referenced finance tables and columns exist, `pengurus_roles.user_id` is the primary key, and its role check permits only `bendahara`/`pengurus` before the member migration. The proof bucket exists and previously had no file-size limit.
-
-The migrations set proof bucket uploads to 2 MiB. The member migration widens the role check, links each new Auth user to one active existing member by the signup name, and enforces one account/email per member in a private mapping table. Legacy accounts without a role are linked only when their stored signup name matches exactly one active roster member; existing assigned roles are preserved. Member finance writes are blocked by database triggers. The migration also creates `data_reports` and its RLS policies. A Member may report a transaction/member record; Bendahara can mark a report reviewed. Finance read policies are extended for assigned roles without changing the currently enabled RLS state.
+Persyaratan: Node.js dan npm.
 
 ```powershell
-npx.cmd supabase db push
-npx.cmd supabase functions deploy scan-receipt
-npx.cmd supabase functions deploy ai-assistant
+npm install
+Copy-Item .env.example .env.local
 ```
 
-The app rejects proof and chat images larger than 2 MiB before upload. The Storage bucket and deployed AI Edge Functions enforce the same maximum server-side. Existing stored files are not deleted.
+Isi `VITE_SUPABASE_URL` dan `VITE_SUPABASE_PUBLISHABLE_KEY` di `.env.local` dengan konfigurasi project Supabase yang digunakan. Jangan memasukkan service-role key atau kredensial rahasia ke variabel `VITE_*`; nilainya dikirim ke browser.
 
-## Manual Verification
+```powershell
+npm run dev
+```
 
-- Register with the name of an active existing member and a new email, verify the address if Supabase requires it, then confirm `pengurus_roles.role` is `member`.
-- Try registering a second email with the same member name; the database must reject the duplicate link.
-- Confirm proof/receipt/chat image files above 2 MiB are rejected and the Storage bucket limit is 2 MiB.
-- As Member, open Dashboard, Anggota, Transaksi, Laporan Bulanan, and Laporan Kesalahan. Submit a report and confirm its status is `pending`.
-- As Bendahara, open Laporan Kesalahan and mark the report reviewed. Confirm the member sees the reviewed status.
-- While signed in as Member, attempt an insert/update/delete against a finance table through the Supabase client; the database trigger must reject it.
-- Complete or skip the first-login tutorial, sign out/in, and confirm it stays dismissed. Reopen it using Panduan.
-- At 320px, 375px, and 430px viewport widths, open and close Notifications and verify the panel remains within the viewport.
-- Run `npm run lint` and `npm run build`.
+Buka alamat lokal yang ditampilkan Vite (biasanya `http://localhost:5173`). Untuk memeriksa hasil production build secara lokal:
+
+```powershell
+npm run build
+npm run preview
+```
+
+## Pengembangan
+
+```powershell
+npm test
+npm run lint
+npm run build
+```
+
+Tes unit menggunakan runner bawaan Node.js (`node:test`), sehingga tidak memerlukan framework test tambahan.
+
+## Supabase
+
+Aplikasi menggunakan Supabase Auth, database, Storage, dan Edge Functions. Perubahan schema yang tersedia berada di `supabase/migrations/`; tinjau migrasi dan target project sebelum menerapkannya. Jangan jalankan migrasi terhadap project production tanpa persetujuan dan proses rilis yang sesuai.
+
+Migrasi yang disertakan membatasi upload bukti hingga 2 MiB dan menambahkan dukungan role Member serta laporan data. Pendaftaran Member menghubungkan akun baru ke satu anggota aktif berdasarkan nama, mencegah satu anggota ditautkan ke beberapa akun, dan mempertahankan role akun lama yang sudah ditetapkan. Migrasi juga menambahkan `data_reports` beserta kebijakannya. Tinjau SQL dan kondisi project sebelum menerapkan migrasi; file migrasi tidak mengubah schema hanya dengan menjalankan aplikasi.
+
+Fitur profil organisasi memakai tabel `organization_profiles` dan `organization_officers`. Karena repository tidak memiliki tabel kegiatan, migrasi organisasi menambahkan sumber kegiatan minimum `organization_activities` dan `organization_committee_assignments`. Seluruh tabel baru memakai RLS: semua role yang sudah ditetapkan dapat membaca, sedangkan Bendahara dan Pengurus dapat mengelola. Upload logo memakai bucket Storage khusus dengan batas 2 MiB. Migrasi bersifat aditif dan tidak mengubah tabel maupun approval keuangan yang sudah ada; tinjau migration `20261113133700_organization_profile_structure_committees.sql` sebelum menerapkannya pada project testing.
+
+Fungsi AI `ai-assistant` dan `scan-receipt` memakai konfigurasi server-side berikut:
+
+- `GEMINI_API_KEY`: API key yang disimpan sebagai Supabase secret, bukan di frontend atau repository.
+- `GEMINI_MODEL`: nama model Gemini yang valid dan dapat diganti melalui environment. Pilih dan verifikasi model yang tersedia untuk akun/API yang digunakan.
+
+Untuk menjalankan Edge Functions lokal, buat file env lokal yang tidak di-commit (misalnya `supabase/.env.local`) berdasarkan `supabase/.env.example`, lalu jalankan Supabase CLI:
+
+```powershell
+npx supabase start
+npx supabase functions serve --env-file supabase/.env.local
+```
+
+Untuk deployment functions yang disengaja, atur secrets pada project target dan deploy hanya function yang diperlukan:
+
+```powershell
+npx supabase secrets set --env-file supabase/.env.local
+npx supabase functions deploy ai-assistant
+npx supabase functions deploy scan-receipt
+```
+
+Jangan menyimpan API key di file yang dilacak Git, dan jangan mengirimkannya ke variabel `VITE_*`.
+
+## Catatan fitur
+
+- Pengeluaran baru berstatus menunggu persetujuan dan baru dihitung setelah diverifikasi.
+- Bukti transaksi dibatasi hingga 2 MiB.
+- Akun Member hanya dapat melihat data dan mengirim laporan kesalahan; aksi tulis transaksi mengikuti role yang diberikan oleh Supabase.
+- Metadata lokal Supabase CLI pada `supabase/.temp/` diabaikan oleh Git.
+
+## Pemeriksaan manual
+
+Setelah menyiapkan project Supabase pengujian dengan migrasi yang sesuai, verifikasi:
+
+- Pendaftaran Member dengan nama anggota aktif, termasuk penolakan ketika nama tersebut sudah terhubung ke akun lain.
+- Upload bukti di atas 2 MiB ditolak di aplikasi dan batas bucket Storage sesuai.
+- Role Member dapat membuka Dashboard, Anggota, Transaksi, Laporan Bulanan, dan Laporan Kesalahan, lalu mengirim laporan.
+- Role Bendahara dapat menandai laporan sebagai sudah ditinjau; status tersebut terlihat oleh Member.
+- Member tidak dapat menulis transaksi ke tabel finance, termasuk melalui Supabase client.
+- Panduan onboarding tetap tertutup setelah dilewati dan dapat dibuka kembali dari menu Panduan.
+- Panel Notifikasi tetap berada dalam viewport pada lebar 320px, 375px, dan 430px.

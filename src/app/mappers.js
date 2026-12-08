@@ -44,6 +44,7 @@ export const toExpense = (row) => ({
   rejectReason: row.reject_reason || '',
   approvedByEmail: row.approved_by_email || '',
   approvedAt: row.approved_at || null,
+  kegiatanId: row.kegiatan_id ?? null,
   ...voidInfo(row),
 })
 

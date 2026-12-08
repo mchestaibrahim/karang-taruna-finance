@@ -3,7 +3,7 @@ import { EXPENSE_CATEGORIES, VENDOR_CATEGORY } from '../../app/config'
 import { rupiah } from '../../app/formatters'
 
 export function PengeluaranPage({ data }) {
-  const { canEdit, saveExpense, expDate, setExpDate, expCategory, setExpCategory, expDesc, setExpDesc, expAmount, setExpAmount, expProof, setExpProof, handleAiScan, aiScanBusy, aiScanError, aiScanResult, setAiScanResult, applyAiScanResult, discardAiScanResult, possibleExpenseDuplicate, saving, formError, canApprove, pendingExpenses, approveBusyId, approveExpense, askReject, expenses, openProof, askVoid } = data
+  const { kegiatanOptions = [], kegiatanNames = {}, expKegiatan, setExpKegiatan, canEdit, saveExpense, expDate, setExpDate, expCategory, setExpCategory, expDesc, setExpDesc, expAmount, setExpAmount, expProof, setExpProof, handleAiScan, aiScanBusy, aiScanError, aiScanResult, setAiScanResult, applyAiScanResult, discardAiScanResult, possibleExpenseDuplicate, saving, formError, canApprove, pendingExpenses, approveBusyId, approveExpense, askReject, expenses, openProof, askVoid } = data
 
   return (
 <>
@@ -38,6 +38,20 @@ export function PengeluaranPage({ data }) {
                   <option key={c} value={c}>
                     {c}
                   </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="field">
+              <span>Kegiatan (opsional)</span>
+              <select
+                className="input"
+                value={expKegiatan}
+                onChange={(e) => setExpKegiatan(e.target.value)}
+              >
+                <option value="">Bukan untuk kegiatan tertentu</option>
+                {kegiatanOptions.map((k) => (
+                  <option key={k.id} value={k.id}>{k.name}</option>
                 ))}
               </select>
             </label>
@@ -259,6 +273,9 @@ export function PengeluaranPage({ data }) {
                       </td>
                       <td>
                         {x.description}
+                        {x.kegiatanId && kegiatanNames[x.kegiatanId] && (
+                          <div className="sub">Kegiatan: {kegiatanNames[x.kegiatanId]}</div>
+                        )}
                         <VoidNote item={x} />
                         {x.status === 'rejected' && x.rejectReason && (
                           <div className="void-note">

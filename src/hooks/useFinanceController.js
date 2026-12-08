@@ -11,7 +11,6 @@ import {
   MIN_VOID_REASON,
   PRODUCTS,
   PROOF_BUCKET,
-  VENDOR_CATEGORY,
 } from '../app/config'
 import { describeAudit, downloadFile, findPossibleDuplicate, proofPath } from '../app/helpers'
 import { toDanusan, toExpense, toOtherIncome, toPayment } from '../app/mappers'
@@ -24,6 +23,19 @@ import {
   rupiah,
   todayISO,
 } from '../app/formatters'
+import {
+  buildAllTransactions,
+  buildChartData,
+  calculateDanusanResult,
+  calculateFinancialTotals,
+  calculateMemberStats,
+  filterTransactions,
+  summarizeReportTransactions,
+} from '../app/financeAnalytics'
+import { createDanusanActions } from './finance/useDanusanActions'
+import { createMemberActions } from './finance/useMemberActions'
+import { createOtherIncomeActions } from './finance/useOtherIncomeActions'
+import { createPaymentActions } from './finance/usePaymentActions'
 
 export function useFinanceController({ page, setPage, role, userId, logout }) {
 
@@ -66,6 +78,7 @@ export function useFinanceController({ page, setPage, role, userId, logout }) {
   const [expDate, setExpDate] = useState(todayISO)
   const [expCategory, setExpCategory] = useState(EXPENSE_CATEGORIES[0])
   const [expDesc, setExpDesc] = useState('')
+  const [expKegiatan, setExpKegiatan] = useState('')
   const [expAmount, setExpAmount] = useState('')
   const [expProof, setExpProof] = useState(null)
   // Form pemasukan lainnya
@@ -216,7 +229,7 @@ setLoading(false)
   }, [toast])
 
   function goTo(id) {
-    const memberPages = ['dashboard', 'anggota', 'transaksi', 'laporan', 'data-reports']
+    const memberPages = ['dashboard', 'kegiatan', 'anggota', 'transaksi', 'laporan', 'data-reports', 'organisasi', 'kepanitiaan']
     if ((role === 'member' && !memberPages.includes(id)) || (role === 'pengurus' && id === 'data-reports')) {
       setPage('dashboard')
       setToast('Halaman tersebut tidak tersedia untuk peran akun ini.')
@@ -312,60 +325,32 @@ setLoading(false)
   )
 
   const stats = useMemo(
-    () =>
-      members.map((member) => {
-        const nyicil = payments
-  .filter((p) => !p.voided && p.memberId === member.id)
-  .reduce((sum, p) => sum + p.amount, 0)
-
-const danusan = danusanTransactions
-  .filter((t) => !t.voided && t.memberId === member.id)
-  .reduce((sum, t) => sum + t.profit, 0)
-
-const carwash = carwashAllocations
-  .filter(
-    (a) =>
-      a.member_id === member.id && !voidedIncomeIds.has(a.other_income_id)
-  )
-  .reduce((sum, a) => sum + Number(a.amount || 0), 0)
-
-const total = nyicil + danusan + carwash
-
-        return {
-  ...member,
-  aktif: member.active !== false,
-  nyicil,
-  danusan,
-  carwash,
-  total,
-  sisa: Math.max(member.target - total, 0),
-  pct: member.target > 0 ? (total / member.target) * 100 : 0,
-  lunas: total >= member.target,
-}
-      }),
+    () => calculateMemberStats({ members, payments, danusanTransactions, carwashAllocations, voidedIncomeIds }),
     [members, payments, danusanTransactions, carwashAllocations, voidedIncomeIds]
   )
 
   const activeStats = stats.filter((s) => s.aktif)
 
-  const totalNyicil = livePayments.reduce((sum, p) => sum + p.amount, 0)
-const totalDanusan = liveDanusan.reduce((sum, t) => sum + t.total, 0)
-const totalBati = liveDanusan.reduce((sum, t) => sum + t.profit, 0)
-const totalVendor = liveDanusan.reduce((sum, t) => sum + t.vendor, 0)
-
-const totalOtherIncome = otherIncome
-  .filter((x) => !x.voided)
-  .reduce((sum, x) => sum + x.amount, 0)
-
-const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
-  const totalKeluar = liveExpenses.reduce((sum, x) => sum + x.amount, 0)
-  const totalPending = pendingExpenses.reduce((sum, x) => sum + x.amount, 0)
-  const setorVendor = liveExpenses
-    .filter((x) => x.category === VENDOR_CATEGORY)
-    .reduce((sum, x) => sum + x.amount, 0)
-  const vendorBelumDisetor = Math.max(totalVendor - setorVendor, 0)
-  const saldoKas = totalMasuk - totalKeluar
-  const saldoBersih = saldoKas - vendorBelumDisetor
+  const {
+    totalNyicil,
+    totalDanusan,
+    totalBati,
+    totalVendor,
+    totalOtherIncome,
+    totalMasuk,
+    totalKeluar,
+    totalPending,
+    setorVendor,
+    vendorBelumDisetor,
+    saldoKas,
+    saldoBersih,
+  } = calculateFinancialTotals({
+    payments,
+    danusanTransactions,
+    otherIncome,
+    approvedExpenses: liveExpenses,
+    pendingExpenses,
+  })
 
   const lunasCount = activeStats.filter((s) => s.lunas).length
   const totalTarget = activeStats.reduce((sum, s) => sum + s.target, 0)
@@ -385,90 +370,10 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
   const carwashAllocationsFor = (incomeId) =>
     carwashAllocations.filter((a) => a.other_income_id === incomeId)
 
-  const allTransactions = useMemo(() => {
-    const nameOf = (id) =>
-      members.find((m) => m.id === id)?.name ?? '(anggota tidak ditemukan)'
-
-    const nyicilRows = payments.map((p) => ({
-      key: `n-${p.id}`,
-      id: p.id,
-      kind: 'nyicil',
-      type: 'Nyicil',
-      memberId: p.memberId,
-      name: nameOf(p.memberId),
-      date: p.date,
-      sortTime: p.sortTime,
-      amount: p.amount,
-      detail: 'Pembayaran cicilan',
-      status: 'approved',
-      voided: p.voided,
-      voidReason: p.voidReason,
-    }))
-
-    const danusanRows = danusanTransactions.map((t) => ({
-      key: `d-${t.id}`,
-      id: t.id,
-      kind: 'danusan',
-      type: 'Danusan',
-      memberId: t.memberId,
-      name: nameOf(t.memberId),
-      date: t.date,
-      sortTime: t.sortTime,
-      amount: t.total,
-      profit: t.profit,
-      vendor: t.vendor,
-      detail: (t.items || [])
-        .map((item) => `${item.product} x${item.quantity}`)
-        .join(', '),
-      status: 'approved',
-      voided: t.voided,
-      voidReason: t.voidReason,
-    }))
-
-    const expenseRows = expenses.map((x) => ({
-      key: `e-${x.id}`,
-      id: x.id,
-      kind: 'pengeluaran',
-      type: 'Pengeluaran',
-      memberId: null,
-      name: x.category,
-      date: x.date,
-      sortTime: x.sortTime,
-      amount: x.amount,
-      detail: x.description,
-      status: x.status,
-      rejectReason: x.rejectReason,
-      voided: x.voided,
-      voidReason: x.voidReason,
-    }))
-    const otherIncomeRows = otherIncome.map((x) => ({
-  key: `i-${x.id}`,
-  id: x.id,
-  kind: 'pemasukan-lainnya',
-  type: 'Pemasukan Lainnya',
-  memberId: null,
-  name:
-    x.sourceName ||
-    (x.type === 'nyuci'
-      ? 'Nyuci'
-      : x.type === 'bantuan'
-        ? 'Bantuan'
-        : 'Lainnya'),
-  date: x.date,
-  sortTime: x.sortTime,
-  amount: x.amount,
-  detail: x.description,
-  status: 'approved',
-  voided: x.voided,
-  voidReason: x.voidReason,
-}))
-   return [
-  ...nyicilRows,
-  ...danusanRows,
-  ...expenseRows,
-  ...otherIncomeRows,
-].sort((a, b) => b.sortTime - a.sortTime || b.id - a.id)
- }, [members, payments, danusanTransactions, expenses, otherIncome])
+  const allTransactions = useMemo(
+    () => buildAllTransactions({ members, payments, danusanTransactions, expenses, otherIncome }),
+    [members, payments, danusanTransactions, expenses, otherIncome]
+  )
 
   const {
     notifOpen,
@@ -479,40 +384,13 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
     markAllNotifsRead,
   } = useNotifications({ pendingExpenses, expenses, allTransactions, loadError, loadErrorAt })
 
- const filteredTx = allTransactions.filter((t) => {
-  const query = txSearch.trim().toLowerCase()
-
-  const matchesSearch =
-    !query ||
-    [
-      t.name,
-      t.type,
-      t.detail,
-      t.date,
-      rupiah(t.amount),
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .toLowerCase()
-      .includes(query)
-
-  const matchesType = txType === 'all' || t.kind === txType
-
-  const matchesMember =
-    txMember === '' || t.memberId === Number(txMember)
-
-  const matchesStatus =
-    txStatus === 'all' ||
-    (txStatus === 'voided' ? t.voided : !t.voided && t.status === txStatus)
-
-  return matchesSearch && matchesType && matchesMember && matchesStatus
+ const filteredTx = filterTransactions(allTransactions, {
+  search: txSearch,
+  type: txType,
+  member: txMember,
+  status: txStatus,
+  sort: txSort,
 })
-  .sort((a, b) => {
-    if (txSort === 'date-asc') return a.sortTime - b.sortTime
-    if (txSort === 'amount-desc') return b.amount - a.amount
-    if (txSort === 'amount-asc') return a.amount - b.amount
-    return b.sortTime - a.sortTime
-  })
 
   // Nominal yang belum disetujui tidak dihitung ke ringkasan masuk/keluar,
   // supaya angka di halaman Transaksi selalu selaras dengan Dashboard.
@@ -523,30 +401,7 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
     .filter((t) => !t.voided && t.kind === 'pengeluaran' && t.status === 'approved')
     .reduce((sum, t) => sum + t.amount, 0)
 
-  const chartData = useMemo(() => {
-    const grouped = {}
-
-    allTransactions
-      .filter((t) => !t.voided && (t.kind !== 'pengeluaran' || t.status === 'approved'))
-      .forEach((t) => {
-        if (!grouped[t.date]) {
-          grouped[t.date] = { tanggal: t.date, masuk: 0, bati: 0, keluar: 0 }
-        }
-
-        if (t.kind === 'pengeluaran') {
-          grouped[t.date].keluar += Number(t.amount) || 0
-          return
-        }
-
-        grouped[t.date].masuk += Number(t.amount) || 0
-
-        if (t.kind === 'danusan') {
-          grouped[t.date].bati += Number(t.profit) || 0
-        }
-      })
-
-    return Object.values(grouped).reverse()
-  }, [allTransactions])
+  const chartData = useMemo(() => buildChartData(allTransactions), [allTransactions])
 
   const filteredStats = stats.filter((s) =>
     s.name.toLowerCase().includes(search.trim().toLowerCase())
@@ -565,31 +420,20 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
     [allTransactions, reportMonth]
   )
 
-  const reportMasuk = reportTransactions
-    .filter((t) => t.kind !== 'pengeluaran')
-    .reduce((sum, t) => sum + t.amount, 0)
-  const reportKeluar = reportTransactions
-    .filter((t) => t.kind === 'pengeluaran')
-    .reduce((sum, t) => sum + t.amount, 0)
-  const reportBati = reportTransactions
-    .filter((t) => t.kind === 'danusan')
-    .reduce((sum, t) => sum + (t.profit || 0), 0)
-  const reportVendor = reportTransactions
-    .filter((t) => t.kind === 'danusan')
-    .reduce((sum, t) => sum + (t.vendor || 0), 0)
-  const reportSaldo = reportMasuk - reportKeluar
-  const reportNyicilCount = reportTransactions.filter((t) => t.kind === 'nyicil').length
-  const reportDanusanCount = reportTransactions.filter((t) => t.kind === 'danusan').length
-
-  const reportByCategory = useMemo(() => {
-    const grouped = {}
-    reportTransactions
-      .filter((t) => t.kind === 'pengeluaran')
-      .forEach((t) => {
-        grouped[t.name] = (grouped[t.name] || 0) + t.amount
-      })
-    return Object.entries(grouped).sort((a, b) => b[1] - a[1])
-  }, [reportTransactions])
+  const reportSummary = useMemo(
+    () => summarizeReportTransactions(reportTransactions),
+    [reportTransactions]
+  )
+  const {
+    reportMasuk,
+    reportKeluar,
+    reportBati,
+    reportVendor,
+    reportSaldo,
+    reportNyicilCount,
+    reportDanusanCount,
+    reportByCategory,
+  } = reportSummary
 
   function reportSummaryText() {
     const lines = [
@@ -636,18 +480,10 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
     }
   }
 
-  const danusanResult = useMemo(() => {
-    let total = 0
-    let profit = 0
-
-    danusanItems.forEach((item) => {
-      total += item.price * item.quantity
-      const product = PRODUCTS.find((p) => p.name === item.product)
-      if (product) profit += product.profit * item.quantity
-    })
-
-    return { total, profit, vendor: total - profit }
-  }, [danusanItems])
+  const danusanResult = useMemo(
+    () => calculateDanusanResult(danusanItems, PRODUCTS),
+    [danusanItems]
+  )
 
   const nyicilTarget = stats.find((s) => String(s.id) === nyicilMember)
 
@@ -662,6 +498,58 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
       })
     return Object.entries(grouped).sort((a, b) => b[1] - a[1])
   }, [liveExpenses])
+
+  const memberActions = createMemberActions({
+    canEdit,
+    members,
+    setMembers,
+    newName,
+    setNewName,
+    newTarget,
+    setNewTarget,
+    setFormError,
+    setToast,
+    editName,
+    setEditName,
+    editTarget,
+    setEditTarget,
+    setEditingId,
+    nyicilMember,
+    setNyicilMember,
+    danusanMember,
+    setDanusanMember,
+  })
+  const paymentActions = createPaymentActions({
+    canEdit,
+    nyicilMember,
+    setNyicilMember,
+    paymentAmount,
+    setPaymentAmount,
+    nyicilProof,
+    setNyicilProof,
+    setSaving,
+    setFormError,
+    uploadProof,
+    removeProof,
+    setPayments,
+    setToast,
+  })
+  const danusanActions = createDanusanActions({
+    canEdit,
+    danusanMember,
+    setDanusanMember,
+    danusanItems,
+    setDanusanItems,
+    danusanProof,
+    setDanusanProof,
+    danusanResult,
+    setSaving,
+    setFormError,
+    setDanusanTransactions,
+    uploadProof,
+    removeProof,
+    setToast,
+  })
 
   /* ----- Bukti (bucket privat, link sementara) ----- */
 
@@ -849,6 +737,36 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
   setToast('Pengeluaran ditolak')
 }
 
+  const otherIncomeActions = createOtherIncomeActions({
+    canEdit,
+    incomeDate,
+    setIncomeDate,
+    incomeType,
+    setIncomeType,
+    incomeSource,
+    setIncomeSource,
+    incomeDesc,
+    setIncomeDesc,
+    incomeAmount,
+    setIncomeAmount,
+    incomeProof,
+    setIncomeProof,
+    carwashLabel,
+    setCarwashLabel,
+    carwashAmount,
+    setCarwashAmount,
+    carwashMembers,
+    setCarwashMembers,
+    setCarwashAllocations,
+    setOtherIncome,
+    setSaving,
+    setFormError,
+    uploadProof,
+    removeProof,
+    setToast,
+  })
+  const { saveOtherIncome } = otherIncomeActions
+
   const chatAssistant = useChatAssistant({
     role,
     canEdit,
@@ -861,230 +779,6 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
     setExpenses,
     setToast,
   })
-
-  /* ----- Aksi: anggota ----- */
-
-  async function addMember(e) {
-    e.preventDefault()
-    if (!canEdit) return setFormError('Akun ini tidak memiliki izin mengubah data anggota.')
-    const name = newName.trim()
-    const target = Number(newTarget)
-
-    if (!name) return setFormError('Nama anggota tidak boleh kosong.')
-    if (members.some((m) => m.name.toLowerCase() === name.toLowerCase())) {
-      return setFormError('Nama anggota sudah ada.')
-    }
-    if (!(target > 0)) return setFormError('Target harus lebih dari 0.')
-
-    const { data, error } = await supabase
-      .from('members')
-      .insert([{ name, target, active: true }])
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Gagal menambah anggota:', error)
-      return setFormError('Gagal menyimpan anggota ke database.')
-    }
-
-    setMembers((list) => [...list, data])
-    setNewName('')
-    setNewTarget(String(DEFAULT_TARGET))
-    setFormError('')
-    setToast('Anggota ditambahkan')
-  }
-
-  function startEdit(member) {
-    if (!canEdit) return
-    setEditingId(member.id)
-    setEditName(member.name)
-    setEditTarget(String(member.target))
-    setFormError('')
-  }
-
-  async function saveEdit(id) {
-    if (!canEdit) return setFormError('Akun ini tidak memiliki izin mengubah data anggota.')
-    const name = editName.trim()
-    const target = Number(editTarget)
-
-    if (!name) return setFormError('Nama tidak boleh kosong.')
-    if (members.some((m) => m.id !== id && m.name.toLowerCase() === name.toLowerCase())) {
-      return setFormError('Nama anggota sudah ada.')
-    }
-    if (!(target > 0)) return setFormError('Target harus lebih dari 0.')
-
-    const { data, error } = await supabase
-      .from('members')
-      .update({ name, target })
-      .eq('id', id)
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Gagal mengubah anggota:', error)
-      return setFormError('Gagal menyimpan perubahan ke database.')
-    }
-
-    setMembers((list) => list.map((m) => (m.id === id ? data : m)))
-    setEditingId(null)
-    setFormError('')
-    setToast('Perubahan disimpan')
-  }
-
-  async function toggleActive(member) {
-    if (!canEdit) return setFormError('Akun ini tidak memiliki izin mengubah data anggota.')
-    const nextActive = member.active === false
-
-    if (!nextActive) {
-      const ok = window.confirm(
-        `Nonaktifkan "${member.name}"? Riwayatnya tetap tersimpan, tapi ia tidak muncul di pilihan anggota dan tidak dihitung dalam target.`
-      )
-      if (!ok) return
-    }
-
-    const { data, error } = await supabase
-      .from('members')
-      .update({ active: nextActive })
-      .eq('id', member.id)
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Gagal mengubah status anggota:', error)
-      setFormError('Gagal mengubah status anggota.')
-      return
-    }
-
-    setMembers((list) => list.map((m) => (m.id === member.id ? data : m)))
-
-    if (!nextActive) {
-      if (nyicilMember === String(member.id)) setNyicilMember('')
-      if (danusanMember === String(member.id)) setDanusanMember('')
-    }
-
-    setToast(nextActive ? 'Anggota diaktifkan' : 'Anggota dinonaktifkan')
-  }
-
-  /* ----- Aksi: nyicil ----- */
-
-  async function addPayment(e) {
-    e.preventDefault()
-    if (!canEdit) return setFormError('Akun ini tidak memiliki izin mencatat transaksi.')
-    const amount = Number(paymentAmount)
-
-    if (!nyicilMember) return setFormError('Pilih anggota dulu.')
-    if (!(amount > 0)) return setFormError('Nominal harus lebih dari 0.')
-    if (!nyicilProof) return setFormError('Upload bukti pembayaran dulu.')
-    if (nyicilProof.size > MAX_PROOF_SIZE) {
-      return setFormError('Ukuran file maksimal 2 MB.')
-    }
-
-    setSaving(true)
-    setFormError('')
-
-    let filePath
-    try {
-      filePath = await uploadProof('nyicil', nyicilProof)
-    } catch (uploadError) {
-      console.error('Gagal upload bukti:', uploadError)
-      setSaving(false)
-      return setFormError('Gagal mengupload bukti pembayaran.')
-    }
-
-    const { data, error } = await supabase
-      .from('transactions')
-      .insert([
-        {
-          member_id: Number(nyicilMember),
-          type: 'nyicil',
-          amount,
-          profit: 0,
-          vendor: 0,
-          items: [],
-          proof_url: filePath,
-        },
-      ])
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Gagal menyimpan pembayaran:', error)
-      await removeProof(filePath)
-      setSaving(false)
-      return setFormError('Gagal menyimpan pembayaran ke database.')
-    }
-
-    setPayments((list) => [...list, toPayment(data)])
-    setNyicilMember('')
-    setPaymentAmount('')
-    setNyicilProof(null)
-    setSaving(false)
-    setToast('Pembayaran + bukti disimpan')
-  }
-
-  /* ----- Aksi: danusan ----- */
-
-  function updateItem(index, changes) {
-    setDanusanItems((items) =>
-      items.map((item, i) => (i === index ? { ...item, ...changes } : item))
-    )
-  }
-
-  async function saveDanusan(e) {
-    e.preventDefault()
-    if (!canEdit) return setFormError('Akun ini tidak memiliki izin mencatat transaksi.')
-
-    if (!danusanMember) return setFormError('Pilih anggota dulu.')
-    if (danusanResult.total === 0) {
-      return setFormError('Isi jumlah minimal satu produk.')
-    }
-    if (!danusanProof) return setFormError('Upload bukti pembayaran dulu.')
-    if (danusanProof.size > MAX_PROOF_SIZE) {
-      return setFormError('Ukuran file maksimal 2 MB.')
-    }
-
-    setSaving(true)
-    setFormError('')
-
-    let filePath
-    try {
-      filePath = await uploadProof('danusan', danusanProof)
-    } catch (uploadError) {
-      console.error('Gagal upload bukti Danusan:', uploadError)
-      setSaving(false)
-      return setFormError('Gagal mengupload bukti Danusan.')
-    }
-
-    const { data, error } = await supabase
-      .from('transactions')
-      .insert([
-        {
-          member_id: Number(danusanMember),
-          type: 'danusan',
-          amount: danusanResult.total,
-          profit: danusanResult.profit,
-          vendor: danusanResult.vendor,
-          items: danusanItems.filter((item) => item.quantity > 0),
-          proof_url: filePath,
-        },
-      ])
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Gagal menyimpan Danusan:', error)
-      await removeProof(filePath)
-      setSaving(false)
-      return setFormError('Gagal menyimpan Danusan ke database.')
-    }
-
-    setDanusanTransactions((list) => [...list, toDanusan(data)])
-    setDanusanItems((items) => items.map((item) => ({ ...item, quantity: 0 })))
-    setDanusanMember('')
-    setDanusanProof(null)
-    setSaving(false)
-    setToast('Danusan + bukti disimpan')
-  }
 
   /* ----- Aksi: pengeluaran ----- */
 
@@ -1206,6 +900,7 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
           amount,
           proof_url: filePath,
           status: 'pending',
+          kegiatan_id: overrides?.kegiatanId ?? (expKegiatan ? Number(expKegiatan) : null),
         },
       ])
       .select()
@@ -1215,7 +910,11 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
       console.error('Gagal menyimpan pengeluaran:', error)
       await removeProof(filePath)
       setSaving(false)
-      return fail('Gagal menyimpan pengeluaran ke database.')
+      return fail(
+        error.message?.startsWith('Kegiatan')
+          ? error.message
+          : 'Gagal menyimpan pengeluaran ke database.'
+      )
     }
 
     setExpenses((list) => [...list, toExpense(data)])
@@ -1223,6 +922,7 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
     if (!isChat) {
       setExpDate(todayISO())
       setExpDesc('')
+      setExpKegiatan('')
       setExpAmount('')
       setExpProof(null)
       setAiScanResult(null)
@@ -1231,167 +931,6 @@ const totalMasuk = totalNyicil + totalDanusan + totalOtherIncome
 
     setSaving(false)
     setToast('Pengeluaran dikirim, menunggu persetujuan pengurus')
-    return { ok: true }
-  }
-  /* ----- Aksi: pemasukan lainnya ----- */
-function toggleCarwashMember(memberId) {
-  setCarwashMembers((list) =>
-    list.includes(memberId)
-      ? list.filter((id) => id !== memberId)
-      : [...list, memberId]
-  )
-}
-  // `overrides` diisi kalau dipanggil dari AI Assistant (chat). Chat hanya
-  // mendukung jenis 'bantuan'/'lainnya' -- jenis 'nyuci' tetap wajib lewat
-  // form manual karena perlu memilih anggota yang hadir untuk pembagian.
-  async function saveOtherIncome(e, overrides) {
-    if (e) e.preventDefault()
-
-    const isChat = Boolean(overrides)
-    const incType = overrides?.type ?? incomeType
-    const isCarwash = incType === 'nyuci'
-    const date = overrides?.date ?? incomeDate
-    const source = overrides?.source ?? incomeSource
-    const descField = overrides?.description ?? incomeDesc
-    const amount = isCarwash
-      ? Number(carwashAmount)
-      : Number(isChat ? overrides.amount : incomeAmount)
-    const proofFile = overrides?.proofFile ?? incomeProof
-    const carwashLabelClean = carwashLabel.trim() || 'Nyuci'
-
-    const fail = (msg) => {
-      if (isChat) return { ok: false, error: msg }
-      setFormError(msg)
-      return { ok: false, error: msg }
-    }
-
-    if (!canEdit) return fail('Akun ini tidak memiliki izin mencatat pemasukan.')
-
-    if (!date) return fail('Pilih tanggal pemasukan.')
-
-    if (isCarwash) {
-      if (isChat) {
-        return fail(
-          'Pemasukan jenis Nyuci belum didukung lewat chat karena perlu memilih anggota yang hadir. Catat manual di halaman Pemasukan Lainnya.'
-        )
-      }
-      if (!(amount > 0)) return fail('Isi total hasil car wash dulu.')
-      if (carwashMembers.length === 0) {
-        return fail('Pilih minimal satu anggota yang hadir nyuci.')
-      }
-    } else {
-      if (!descField.trim()) return fail('Isi keterangan pemasukan.')
-      if (!(amount > 0)) return fail('Nominal harus lebih dari 0.')
-    }
-
-    if (proofFile && proofFile.size > MAX_PROOF_SIZE) {
-      return fail('Ukuran file maksimal 2 MB.')
-    }
-
-    setSaving(true)
-    if (!isChat) setFormError('')
-
-    let filePath = null
-
-    try {
-      if (proofFile) {
-        filePath = await uploadProof('pemasukan-lainnya', proofFile)
-      }
-    } catch (uploadError) {
-      console.error('Gagal upload bukti pemasukan:', uploadError)
-      setSaving(false)
-      return fail('Gagal mengupload bukti pemasukan.')
-    }
-
-    // Pembagian rata ke tiap anggota yang hadir. Sisa pembulatan (kalau
-    // nominal tidak habis dibagi) sengaja tidak dipotong ke siapa pun,
-    // supaya potongan per orang tidak pernah lebih besar dari yang tertulis.
-    const perPerson = isCarwash
-      ? Math.floor(amount / carwashMembers.length)
-      : 0
-
-    const description = isCarwash
-      ? `Car Wash ${carwashLabelClean} (${carwashMembers.length} orang hadir)`
-      : descField.trim()
-
-    const { data, error } = await supabase
-      .from('other_income')
-      .insert([
-        {
-          income_date: date,
-          income_type: incType,
-          source_name: isCarwash
-            ? carwashLabelClean
-            : source.trim() || null,
-          description,
-          amount,
-          proof_url: filePath,
-        },
-      ])
-      .select()
-      .single()
-
-    if (error) {
-      console.error('Gagal menyimpan pemasukan lainnya:', error)
-
-      if (filePath) {
-        await removeProof(filePath)
-      }
-
-      setSaving(false)
-      return fail('Gagal menyimpan pemasukan ke database.')
-    }
-
-    // Kalau ini Nyuci, bagi hasilnya ke tiap anggota yang hadir lewat tabel
-    // carwash_allocations, supaya langsung mengurangi sisa tagihan mereka.
-    if (isCarwash) {
-      const rows = carwashMembers.map((memberId) => ({
-  income_id: data.id,
-  member_id: memberId,
-  amount: perPerson,
-  other_income_id: data.id,
-  carwash_day: carwashLabelClean,
-}))
-      const { data: allocData, error: allocError } = await supabase
-        .from('carwash_allocations')
-        .insert(rows)
-        .select()
-
-      if (allocError) {
-        console.error('Gagal menyimpan pembagian nyuci:', allocError)
-        // Rollback: hapus catatan pemasukan supaya tidak nyangkut sendirian
-        // tanpa pembagian ke anggota.
-        await supabase.from('other_income').delete().eq('id', data.id)
-        if (filePath) await removeProof(filePath)
-        setSaving(false)
-        return fail(
-          'Gagal membagi hasil nyuci ke anggota. Pastikan tabel carwash_allocations sudah punya kolom other_income_id dan carwash_day (lihat SQL yang disertakan).'
-        )
-      }
-
-      setCarwashAllocations((list) => [...list, ...allocData])
-    }
-
-    setOtherIncome((list) => [...list, toOtherIncome(data)])
-
-    if (!isChat) {
-      setIncomeDate(todayISO())
-      setIncomeType('nyuci')
-      setIncomeSource('')
-      setIncomeDesc('')
-      setIncomeAmount('')
-      setIncomeProof(null)
-      setCarwashLabel('Day 1')
-      setCarwashAmount('')
-      setCarwashMembers([])
-    }
-
-    setSaving(false)
-    setToast(
-      isCarwash
-        ? `Nyuci disimpan, ${rupiah(perPerson)} dipotong ke ${carwashMembers.length} anggota`
-        : 'Pemasukan lainnya disimpan'
-    )
     return { ok: true }
   }
   /* ----- Aksi: ekspor ----- */
@@ -1543,6 +1082,8 @@ const filteredAuditRows = auditRows.filter((row) => {
     setExpDate,
     expCategory,
     setExpCategory,
+    expKegiatan,
+    setExpKegiatan,
     expDesc,
     setExpDesc,
     expAmount,
@@ -1678,22 +1219,17 @@ const filteredAuditRows = auditRows.filter((row) => {
     closeReject,
     confirmReject,
     chatAssistant,
-    addMember,
-    startEdit,
-    saveEdit,
-    toggleActive,
-    addPayment,
-    updateItem,
-    saveDanusan,
     handleAiScan,
     applyAiScanResult,
     discardAiScanResult,
     possibleExpenseDuplicate,
     saveExpense,
-    toggleCarwashMember,
-    saveOtherIncome,
     exportBackup,
     exportCsv,
     filteredAuditRows,
+    ...memberActions,
+    ...paymentActions,
+    ...danusanActions,
+    ...otherIncomeActions,
   }
 }

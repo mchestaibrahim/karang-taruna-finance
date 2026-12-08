@@ -1,7 +1,7 @@
 import { serve } from 'https://deno.land/std@0.203.0/http/server.ts'
+import { GEMINI_MODEL } from '../_shared/ai.ts'
 
 const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY')
-const MODEL = 'gemini-3.8-flash'
 const MAX_IMAGE_SIZE = 2 * 1024 * 1024
 const MAX_IMAGE_LENGTH = Math.ceil(MAX_IMAGE_SIZE / 3) * 4 + 100
 const APP_ORIGIN = Deno.env.get('APP_ORIGIN') || '*'
@@ -26,6 +26,9 @@ serve(async (req) => {
   if (!GEMINI_API_KEY) {
     return jsonResponse({ error: 'GEMINI_API_KEY belum diset di Supabase secrets.' }, 500)
   }
+  if (!GEMINI_MODEL) {
+    return jsonResponse({ error: 'GEMINI_MODEL belum diset di Supabase secrets.' }, 500)
+  }
 
   try {
     const body = await req.json()
@@ -40,7 +43,7 @@ serve(async (req) => {
     }
 
     const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
       {
         method: 'POST',
         headers: {

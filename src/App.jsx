@@ -13,15 +13,20 @@ import { NyicilPage } from './components/features/NyicilPage'
 import { DanusanPage } from './components/features/DanusanPage'
 import { PemasukanPage } from './components/features/PemasukanPage'
 import { PengeluaranPage } from './components/features/PengeluaranPage'
+import { KegiatanPage } from './components/features/KegiatanPage'
 import { DataReportsPage } from './components/features/DataReportsPage'
 import { Sidebar } from './components/layout/Sidebar'
 import { Topbar } from './components/layout/Topbar'
 import { useAuth } from './hooks/useAuth'
 import { useFinanceController } from './hooks/useFinanceController'
+import { useKegiatan } from './hooks/useKegiatan'
+import { useOrganizationController } from './hooks/useOrganizationController'
 import { rupiah } from './app/formatters'
 import { DataReportDialog } from './components/DataReportDialog'
 import { GuideDialog } from './components/GuideDialog'
 import { VENDOR_CATEGORY } from './app/config'
+import { OrganizationPage } from './components/features/OrganizationPage'
+import { CommitteesPage } from './components/features/CommitteesPage'
 
 /* ---------- Aplikasi ---------- */
 
@@ -123,6 +128,8 @@ function App() {
     setExpDate,
     expCategory,
     setExpCategory,
+    expKegiatan,
+    setExpKegiatan,
     expDesc,
     setExpDesc,
     expAmount,
@@ -212,6 +219,11 @@ function App() {
     goTo,
     handleLogout,
   } = useFinanceController({ page, setPage, role, userId, logout })
+  const kg = useKegiatan({ userId, role })
+  // Hanya kegiatan dengan RAB disetujui dan belum dibatalkan yang bisa dipilih di form pengeluaran.
+  const kegiatanOptions = kg.kegiatan.filter((k) => k.status === 'disetujui' && !k.voided)
+  const kegiatanNames = Object.fromEntries(kg.kegiatan.map((k) => [k.id, k.name]))
+  const organizationData = useOrganizationController({ page, role, userId })
   /* ---------- Tampilan utama ---------- */
 
   if (!authReady) {
@@ -313,8 +325,11 @@ function App() {
         {page === 'danusan' && <DanusanPage data={{ canEdit, saveDanusan, danusanMember, setDanusanMember, activeMembers, danusanProof, setDanusanProof, danusanItems, updateItem, danusanResult, saving, formError, danusanTransactions, nameOfMember, openProof, askVoid }} />}
         {page === 'nyicil' && <NyicilPage data={{ canEdit, addPayment, nyicilMember, setNyicilMember, activeMembers, paymentAmount, setPaymentAmount, nyicilProof, setNyicilProof, saving, nyicilTarget, formError, payments, nameOfMember, openProof, askVoid }} />}
         {page === 'pemasukan' && <PemasukanPage data={{ canEdit, saveOtherIncome, incomeDate, setIncomeDate, incomeType, setIncomeType, incomeSource, setIncomeSource, incomeDesc, setIncomeDesc, incomeAmount, setIncomeAmount, carwashLabel, setCarwashLabel, carwashAmount, setCarwashAmount, activeMembers, carwashMembers, toggleCarwashMember, incomeProof, setIncomeProof, saving, formError, otherIncome, carwashAllocationsFor, nameOfMember, openProof, askVoid }} />} 
-        {page === 'pengeluaran' && <PengeluaranPage data={{ canEdit, saveExpense, expDate, setExpDate, expCategory, setExpCategory, expDesc, setExpDesc, expAmount, setExpAmount, expProof, setExpProof, handleAiScan, aiScanBusy, aiScanError, aiScanResult, setAiScanResult, applyAiScanResult, discardAiScanResult, possibleExpenseDuplicate, saving, formError, canApprove, pendingExpenses, approveBusyId, approveExpense, askReject, expenses, openProof, askVoid }} />}
+        {page === 'kegiatan' && <KegiatanPage data={{ canEdit, canApprove, kg, expenses, members }} />}
+        {page === 'pengeluaran' && <PengeluaranPage data={{ kegiatanOptions, kegiatanNames, expKegiatan, setExpKegiatan, canEdit, saveExpense, expDate, setExpDate, expCategory, setExpCategory, expDesc, setExpDesc, expAmount, setExpAmount, expProof, setExpProof, handleAiScan, aiScanBusy, aiScanError, aiScanResult, setAiScanResult, applyAiScanResult, discardAiScanResult, possibleExpenseDuplicate, saving, formError, canApprove, pendingExpenses, approveBusyId, approveExpense, askReject, expenses, openProof, askVoid }} />}
         {page === 'anggota' && <AnggotaPage data={{ canEdit, canReport: role === 'member', onReport: setReportTarget, addMember, newName, setNewName, newTarget, setNewTarget, formError, editingId, search, setSearch, filteredStats, members, editName, setEditName, editTarget, setEditTarget, saveEdit, toggleActive, startEdit, setEditingId, setFormError }} />}
+        {page === 'organisasi' && <OrganizationPage data={{ ...organizationData, members, canEditMembers: canEdit }} />}
+        {page === 'kepanitiaan' && <CommitteesPage data={{ ...organizationData, members }} />}
         {page === 'transaksi' && <TransaksiPage data={{ txSearch, setTxSearch, txMember, setTxMember, members, txType, setTxType, txStatus, setTxStatus, txSort, setTxSort, exportCsv, filteredTx, allTransactions, filteredMasuk, filteredKeluar, canEdit, canReport: role === 'member', askVoid, onReport: setReportTarget }} />}
         {page === 'laporan' && <LaporanPage data={{ reportMonth, setReportMonth, copyReportSummary, reportMasuk, reportNyicilCount, reportDanusanCount, reportKeluar, reportBati, reportSaldo, reportByCategory, belumLunas, vendorBelumDisetor }} />}
         {page === 'data-reports' && (role === 'member' || canEdit) && <DataReportsPage reports={dataReports} canEdit={canEdit} loading={loading} error={reportError} busyId={reportBusyId} onReview={reviewDataReport} />}

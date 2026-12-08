@@ -115,5 +115,49 @@ export function describeAudit(row, nameOfMember) {
       return `Membatalkan ${label} ${rupiah(now.amount)}. Alasan: ${now.void_reason}`
     }
   }
+
+  if (row.table_name === 'kegiatan') {
+    if (row.action === 'INSERT') return `Membuat kegiatan ${now.name}`
+    if (row.action === 'UPDATE' && now.voided_at) {
+      return `Membatalkan kegiatan ${now.name}. Alasan: ${now.void_reason}`
+    }
+    if (row.action === 'UPDATE' && old.status !== now.status) {
+      if (now.status === 'diajukan') return `Mengajukan RAB kegiatan ${now.name}`
+      if (now.status === 'disetujui') return `Menyetujui RAB kegiatan ${now.name}`
+      if (now.status === 'selesai') return `Menandai kegiatan ${now.name} selesai`
+      if (now.status === 'draft') {
+        return `Meminta revisi RAB kegiatan ${now.name}${now.rab_note ? `. Catatan: ${now.rab_note}` : ''}`
+      }
+    }
+    if (row.action === 'UPDATE') return `Mengubah data kegiatan ${now.name}`
+  }
+
+  if (row.table_name === 'rab_items') {
+    if (row.action === 'INSERT') {
+      return `Menambah item RAB ${now.category}: ${now.description} (${rupiah(now.amount_planned)})`
+    }
+    if (row.action === 'DELETE') {
+      return `Menghapus item RAB ${old.category}: ${old.description} (${rupiah(old.amount_planned)})`
+    }
+  }
+
+  if (row.table_name === 'kepanitiaan') {
+    const who = data.member_id ? nameOfMember(data.member_id) : data.nama_manual
+    if (row.action === 'INSERT') return `Menambah panitia ${data.jabatan}: ${who}`
+    if (row.action === 'DELETE') return `Menghapus panitia ${data.jabatan}: ${who}`
+  }
+
+  if (row.table_name === 'organization_officers') {
+    if (row.action === 'INSERT') return `Menambah pengurus ${now.position_title}: ${now.person_name}`
+    if (row.action === 'UPDATE' && now.ends_on && !old.ends_on) {
+      return `Mengakhiri masa jabatan ${now.position_title}: ${now.person_name}`
+    }
+    if (row.action === 'UPDATE') return `Mengubah data pengurus ${now.person_name}`
+  }
+
+  if (row.table_name === 'organization_profiles') {
+    return 'Memperbarui profil organisasi'
+  }
+
   return `${row.action} pada ${row.table_name}`
 }

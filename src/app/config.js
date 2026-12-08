@@ -39,12 +39,25 @@ export const NAV_GROUPS = [
       { id: 'pemasukan', label: 'Pemasukan Lainnya' },
     ],
   },
-  { label: 'Pengeluaran', items: [{ id: 'pengeluaran', label: 'Pengeluaran' }] },
+  {
+    label: 'Pengeluaran',
+    items: [
+      { id: 'pengeluaran', label: 'Pengeluaran' },
+      { id: 'kegiatan', label: 'Kegiatan & RAB' },
+    ],
+  },
   {
     label: 'Data',
     items: [
       { id: 'anggota', label: 'Anggota' },
       { id: 'transaksi', label: 'Transaksi' },
+    ],
+  },
+  {
+    label: 'Organisasi',
+    items: [
+      { id: 'organisasi', label: 'Profil & Struktur' },
+      { id: 'kepanitiaan', label: 'Kepanitiaan' },
     ],
   },
   {
@@ -62,6 +75,7 @@ export const PAGE_INFO = {
   danusan: { title: 'Danusan', subtitle: 'Catat penjualan danusan' },
   nyicil: { title: 'Nyicil', subtitle: 'Catat pembayaran anggota' },
   pengeluaran: { title: 'Pengeluaran', subtitle: 'Catat uang keluar beserta notanya' },
+  kegiatan: { title: 'Kegiatan & RAB', subtitle: 'Anggaran, realisasi, dan kepanitiaan per kegiatan' },
   pemasukan: {
     title: 'Pemasukan Lainnya',
     subtitle: 'Catat pemasukan di luar nyicil dan danusan',
@@ -70,6 +84,7 @@ export const PAGE_INFO = {
   transaksi: { title: 'Transaksi', subtitle: 'Semua uang masuk dan keluar' },
   laporan: { title: 'Laporan Bulanan', subtitle: 'Ringkasan per bulan, siap dicetak atau dibagikan' },
   'data-reports': { title: 'Laporan Kesalahan', subtitle: 'Tinjau data yang dilaporkan anggota' },
+  organisasi: { title: 'Profil & Struktur', subtitle: 'Identitas dan susunan kepengurusan organisasi' },
+  kepanitiaan: { title: 'Kepanitiaan', subtitle: 'Susunan panitia berdasarkan kegiatan' },
   log: { title: 'Log Aktivitas', subtitle: 'Siapa mengubah apa, dan kapan' },
 }
-
